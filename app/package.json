@@ -1,0 +1,18 @@
+{
+  "name": "northwind-lending-app",
+  "version": "1.0.0",
+  "description": "Northwind Lending demo application (system under test)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
+  },
+  "private": true
+}

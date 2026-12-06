@@ -1,0 +1,49 @@
+# Northwind Lending: system under test.
+# Start everything with:  docker compose up --build -d
+# Stop with:              docker compose down
+# Reset the database:     docker compose down -v
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: northwind
+      POSTGRES_USER: northwind
+      POSTGRES_PASSWORD: northwind
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U northwind -d northwind"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  mock-bureau:
+    build: ./mock-bureau
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: ./app
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://northwind:northwind@postgres:5432/northwind
+      BUREAU_URL: http://mock-bureau:3001
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-bureau:
+        condition: service_healthy
+
+volumes:
+  pgdata:
