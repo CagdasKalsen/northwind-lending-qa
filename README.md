@@ -2,7 +2,7 @@
 
 A QA automation portfolio project for a fictional consumer lending platform. It covers UI, API, database, third-party integration and load testing, with CI and AI-assisted QA workflows.
 
-> Personal learning project. Fictional application, not affiliated with any employer.
+> Personal portfolio project. Fictional application, not affiliated with any employer.
 
 ## Scope
 
