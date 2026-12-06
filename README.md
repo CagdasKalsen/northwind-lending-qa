@@ -4,27 +4,27 @@ A QA automation portfolio project for a fictional consumer lending platform. It 
 
 > Personal learning project. Fictional application, not affiliated with any employer.
 
-## What is in this repository
+## Scope
 
 | Area | Tooling | Status |
 | --- | --- | --- |
-| Demo application (system under test) | Docker Compose, PostgreSQL, mock credit bureau | Day 1: skeleton running |
-| UI tests | Playwright + TypeScript, Page Object Model | Planned (Day 2–4) |
-| API tests | Playwright `request` fixture | Planned (Day 5) |
-| Database validation | SQL assertions on API/UI results | Planned (Day 6) |
-| Integration tests | Mock bureau → database → UI, OFAC rule | Planned (Day 7) |
-| Parallel runs and reporting | Tags, sharding, HTML report, traces | Planned (Day 8) |
-| CI | GitHub Actions, Jenkins (Docker) | Planned (Day 9) |
-| Load testing | JMeter on collection and payment APIs | Planned (Day 11) |
-| Test management | Azure DevOps Boards, Azure DevOps MCP | Planned (Day 12) |
+| System under test (demo application) | Docker Compose, Express, PostgreSQL, mock credit bureau | Running (health endpoints) |
+| UI tests | Playwright + TypeScript, Page Object Model | Planned |
+| API tests | Playwright `request` fixture | Planned |
+| Database validation | SQL assertions on API and UI results | Planned |
+| Integration tests | Mock bureau → database → UI, OFAC rule | Planned |
+| Parallel runs and reporting | Tags, sharding, HTML report, traces | Planned |
+| CI | GitHub Actions, Jenkins (Docker) | Planned |
+| Load testing | JMeter on collection and payment APIs | Planned |
+| Test management | Azure DevOps Boards, Azure DevOps MCP | Planned |
 
 ## Documentation
 
-Design notes, concepts and interview preparation for each step live in [`docs/`](docs/).
+Design notes, key concepts and review questions for each step live in [`docs/`](docs/).
 
 ## Getting started
 
-Requirements: Docker Desktop, Node.js 22+ (only needed to run the app outside Docker).
+Requirements: Docker Desktop. Node.js 22+ is only needed to run the app outside Docker.
 
 ```bash
 # Start the system under test (database, mock bureau, app)
