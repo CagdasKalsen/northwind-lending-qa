@@ -15,7 +15,7 @@ playwright/.cache/
 .env
 .env.*
 !.env.example
-
+.auth/
 # macOS
 .DS_Store
 

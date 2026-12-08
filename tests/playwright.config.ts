@@ -1,4 +1,5 @@
- import {defineConfig,devices} from '@playwright/test';
+import { defineConfig, devices } from "@playwright/test";
+import path from "node:path";
     
   export default defineConfig({
     testDir: "./specs",
@@ -7,6 +8,7 @@
     use: {
       baseURL: "http://localhost:3000",
       trace: "on-first-retry",
+      storageState: path.join(__dirname, ".auth", "user.json"),
     },
     projects: [
       {
