@@ -819,6 +819,134 @@ app.get(
   })
 );
 
+// ---------- JSON API (bearer token) ----------
+
+const TOKEN_TTL_SECONDS = 60 * 60;
+
+// Token format: "<applicantId>.<expiresAtUnix>.<signature>". The signature covers an "api:" prefix,
+// so a session cookie can never be used as a token, and the reverse.
+function createApiToken(applicantId) {
+  const payload = `${applicantId}.${Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS}`;
+  return `${payload}.${sign(`api:${payload}`)}`;
+}
+
+function applicantFromApiToken(req) {
+  const match = /^Bearer (.+)$/.exec(req.headers.authorization || '');
+  if (!match) return null;
+
+  const [id, expires, signature] = match[1].split('.');
+  if (!id || !expires || !signature) return null;
+  const expected = Buffer.from(sign(`api:${id}.${expires}`));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+  if (Number(expires) < Math.floor(Date.now() / 1000)) return null;
+
+  return Number(id);
+}
+
+function requireApiToken(handler) {
+  return async (req, res, next) => {
+    const applicantId = applicantFromApiToken(req);
+    if (applicantId === null) {
+      return res.status(401).json({ error: 'Missing or invalid token' });
+    }
+    req.applicantId = applicantId;
+    try {
+      await handler(req, res, next);
+    } catch (err) {
+      next(err);
+    }
+  };
+}
+
+// API shape of one application: camelCase, numbers for money, ISO dates.
+function applicationJson(row) {
+  return {
+    id: row.id,
+    reference: `NW-${String(row.id).padStart(5, '0')}`,
+    amountRequested: Number(row.amount_requested),
+    termMonths: row.term_months,
+    status: row.status,
+    submittedAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+app.post('/api/auth/login', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required' });
+    }
+
+    const { rows } = await pool.query('SELECT id, password_hash FROM applicants WHERE email = $1', [email]);
+    const account = rows[0];
+    if (!account || !verifyPassword(password, account.password_hash)) {
+      return res.status(401).json({ error: 'Invalid email or password' });
+    }
+
+    res.json({ token: createApiToken(account.id), tokenType: 'Bearer', expiresIn: TOKEN_TTL_SECONDS });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.get(
+  '/api/applications',
+  requireApiToken(async (req, res) => {
+    const { rows } = await pool.query(APPLICATIONS_SQL, [req.applicantId]);
+    res.json(rows.map(applicationJson));
+  })
+);
+
+app.get(
+  '/api/applications/:id',
+  requireApiToken(async (req, res) => {
+    // Another customer's application looks the same as a missing one: 404.
+    const id = parseId(req.params.id) ?? -1;
+    const { rows } = await pool.query(
+      `SELECT id, amount_requested, term_months, status, created_at
+       FROM loan_applications
+       WHERE id = $1 AND applicant_id = $2`,
+      [id, req.applicantId]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Application not found' });
+    }
+    res.json(applicationJson(rows[0]));
+  })
+);
+
+app.post(
+  '/api/applications',
+  requireApiToken(async (req, res) => {
+    const { amountRequested, termMonths } = req.body;
+    const fields = {};
+    if (!Number.isInteger(amountRequested) || amountRequested < MIN_AMOUNT || amountRequested > MAX_AMOUNT) {
+      fields.amountRequested = `Must be a whole number between ${MIN_AMOUNT} and ${MAX_AMOUNT}`;
+    }
+    if (!TERMS.includes(termMonths)) {
+      fields.termMonths = `Must be one of ${TERMS.join(', ')}`;
+    }
+    if (Object.keys(fields).length > 0) {
+      return res.status(400).json({ error: 'Validation failed', fields });
+    }
+
+    const { rows } = await pool.query(
+      `INSERT INTO loan_applications (applicant_id, amount_requested, term_months)
+       VALUES ($1, $2, $3)
+       RETURNING id, amount_requested, term_months, status, created_at`,
+      [req.applicantId, amountRequested, termMonths]
+    );
+    res.status(201).location(`/api/applications/${rows[0].id}`).json(applicationJson(rows[0]));
+  })
+);
+
+// Unknown API routes get a JSON 404, not the HTML page.
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
 // ---------- errors ----------
 
 // Styled 404 for any unknown URL.
