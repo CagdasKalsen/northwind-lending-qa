@@ -1,13 +1,20 @@
 import { test as base, expect } from "@playwright/test";
 import { LoginPage } from "./pages/LoginPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { ApplicationDetailPage } from "./pages/ApplicationDetailPage";
 
-type Application = { id: string; nationalId: string };
+type Application = {
+  id: string;
+  nationalId: string;
+  amount: number;
+  termMonths: number;
+};
 
 type Pages = {
   loginPage: LoginPage;
   dashboardPage: DashboardPage;
   application: Application;
+  applicationDetailPage: ApplicationDetailPage;
 };
 
 // Random three-digit group, so every test gets its own national ID (NW-###-###-###).
@@ -20,16 +27,21 @@ export const test = base.extend<Pages>({
   dashboardPage: async ({ page }, use) => {
     await use(new DashboardPage(page));
   },
+  applicationDetailPage: async ({ page }, use) => {
+    await use(new ApplicationDetailPage(page));
+  },
   application: async ({ request }, use) => {
     const nationalId = `NW-${threeDigits()}-${threeDigits()}-${threeDigits()}`;
+    const amount = 2000;
+    const termMonths = 24;
 
     const response = await request.post("/apply", {
       form: {
         full_name: "Fixture Applicant",
         national_id: nationalId,
         date_of_birth: "1990-10-10",
-        amount: 2000,
-        term_months: 24,
+        amount,
+        term_months: termMonths,
       },
     });
 
@@ -40,7 +52,7 @@ export const test = base.extend<Pages>({
       );
     }
 
-    await use({ id: match[1], nationalId });
+    await use({ id: match[1], nationalId, amount, termMonths });
   },
 });
 

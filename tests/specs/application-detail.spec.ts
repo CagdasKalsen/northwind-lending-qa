@@ -1,14 +1,21 @@
 import { test, expect } from "../fixtures";
 
-// The application fixture submits 2000 USD over 24 months (see tests/fixtures.ts).
+// Formats an amount the way the app shows it (USD, two decimals).
+const usd = (value: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
+
 test("submitted application shows its national ID, amount and term", async ({
-  page,
+  applicationDetailPage,
   application,
 }) => {
-  await page.goto(`/applications/${application.id}`);
+  await applicationDetailPage.goto(application.id);
 
-  await expect(page.getByTestId("application-heading")).toHaveText(/Application NW-\d{5}/);
-  await expect(page.getByText(application.nationalId, { exact: true })).toBeVisible();
-  await expect(page.getByText("$2,000.00", { exact: true })).toBeVisible();
-  await expect(page.getByText("24 months", { exact: true })).toBeVisible();
+  await expect(applicationDetailPage.heading).toHaveText(/Application NW-\d{5}/);
+  await expect(applicationDetailPage.fieldValue("National ID")).toHaveText(application.nationalId);
+  await expect(applicationDetailPage.fieldValue("Amount requested")).toHaveText(
+    usd(application.amount),
+  );
+  await expect(applicationDetailPage.fieldValue("Term")).toHaveText(
+    `${application.termMonths} months`,
+  );
 });
