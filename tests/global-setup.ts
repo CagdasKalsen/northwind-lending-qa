@@ -1,6 +1,7 @@
 import { FullConfig, chromium } from "@playwright/test";
 import path from "node:path";
 import { LoginPage } from "./pages/LoginPage";
+import { DEMO_ACCOUNT } from "./data/accounts";
 
 export default async function (config: FullConfig) {
   const baseURL = config.projects[0].use.baseURL;
@@ -22,8 +23,6 @@ export default async function (config: FullConfig) {
     );
   }
 
-  const DEMO_EMAIL = process.env.DEMO_EMAIL || "demo@northwind.test";
-  const DEMO_PASSWORD = process.env.DEMO_PASSWORD || "demo-password";
   const STORAGE_FILE = path.join(__dirname, ".auth", "user.json");
 
   const browser = await chromium.launch();
@@ -33,7 +32,7 @@ export default async function (config: FullConfig) {
     const loginPage = new LoginPage(page);
 
     await loginPage.goto();
-    await loginPage.login(DEMO_EMAIL, DEMO_PASSWORD);
+    await loginPage.login(DEMO_ACCOUNT.email, DEMO_ACCOUNT.password);
     await page.waitForURL("/dashboard");
     await context.storageState({ path: STORAGE_FILE });
   } finally {

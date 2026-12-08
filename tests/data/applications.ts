@@ -1,4 +1,5 @@
 import { APIRequestContext } from "@playwright/test";
+import { DEMO_ACCOUNT } from "./accounts";
 
 export type ApplicationInput = {
   fullName: string;
@@ -10,21 +11,37 @@ export type ApplicationInput = {
 
 export type SubmittedApplication = ApplicationInput & { id: string };
 
+// Business rules the application enforces. Same values as app/src/server.js.
+const MIN_AMOUNT = 500;
+const MAX_AMOUNT = 25000;
+const TERMS = [12, 24, 36, 48];
+const MIN_AGE_YEARS = 18;
+
 const APPLY_PATH = "/apply";
 // A successful submit redirects to /applications/<id>?submitted=1.
 const APPLICATION_URL = /\/applications\/(\d+)/;
 
-const threeDigits = () => String(Math.floor(100 + Math.random() * 900));
+// Random helpers. Every generated value stays inside the app's rules, so the form accepts it.
+const randomInt = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
+const pick = <T>(items: T[]) => items[randomInt(0, items.length - 1)];
+const pad = (n: number) => String(n).padStart(2, "0");
+function randomDateOfBirth() {
+  // Born between 1950 and the year the applicant turns 18 at the latest.
+  const latestYear = new Date().getFullYear() - MIN_AGE_YEARS;
+  const year = randomInt(1950, latestYear);
+  return `${year}-${pad(randomInt(1, 12))}-${pad(randomInt(1, 28))}`;
+}
 
-// Builds valid application data. Every test gets a unique national ID.
+// Builds valid application data for the signed-in customer. The national ID and name must be
+// the account's own, because the app rejects an application with someone else's national ID.
 // Pass overrides for the fields a test cares about, e.g. buildApplication({ amount: 5000 }).
 export function buildApplication(overrides: Partial<ApplicationInput> = {}): ApplicationInput {
   return {
-    fullName: "Test Applicant",
-    nationalId: `NW-${threeDigits()}-${threeDigits()}-${threeDigits()}`,
-    dateOfBirth: "1990-10-10",
-    amount: 2000,
-    termMonths: 24,
+    fullName: DEMO_ACCOUNT.fullName,
+    nationalId: DEMO_ACCOUNT.nationalId,
+    dateOfBirth: randomDateOfBirth(),
+    amount: randomInt(MIN_AMOUNT, MAX_AMOUNT),
+    termMonths: pick(TERMS),
     ...overrides,
   };
 }

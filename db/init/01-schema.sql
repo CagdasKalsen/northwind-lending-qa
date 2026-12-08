@@ -6,6 +6,8 @@ CREATE TABLE applicants (
     full_name     TEXT        NOT NULL,
     national_id   TEXT        NOT NULL UNIQUE,
     date_of_birth DATE        NOT NULL,
+    email         TEXT        NOT NULL UNIQUE,
+    password_hash TEXT        NOT NULL,
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

@@ -1,16 +1,17 @@
 // Northwind Lending demo application (system under test).
 // Server-rendered pages backed by PostgreSQL, plus health endpoints.
-// The demo login comes from environment variables (defaults are for local use only).
+// Each customer signs in with their own email and password (stored as scrypt hashes).
+// The session cookie is signed, so it cannot be edited to point at another customer.
 
+const crypto = require('crypto');
 const express = require('express');
 const { Pool } = require('pg');
 const path = require('path');
 
 const PORT = process.env.PORT || 3000;
 const DATABASE_URL = process.env.DATABASE_URL;
-const DEMO_EMAIL = process.env.DEMO_EMAIL || 'demo@northwind.test';
-const DEMO_PASSWORD = process.env.DEMO_PASSWORD || 'demo-password';
 const SESSION_COOKIE = 'nw_session';
+const SESSION_SECRET = process.env.SESSION_SECRET || 'local-demo-session-secret';
 
 const TERMS = [12, 24, 36, 48];
 const MIN_AMOUNT = 500;
@@ -33,9 +34,45 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function hasSession(req) {
+function sign(value) {
+  return crypto.createHmac('sha256', SESSION_SECRET).update(value).digest('hex');
+}
+
+// Cookie value: "<applicantId>.<signature>".
+function createSessionValue(applicantId) {
+  return `${applicantId}.${sign(String(applicantId))}`;
+}
+
+// Returns the signed-in applicant's id, or null when the cookie is missing or tampered with.
+function sessionApplicantId(req) {
   const header = req.headers.cookie || '';
-  return header.split(';').some((part) => part.trim() === `${SESSION_COOKIE}=valid`);
+  const part = header
+    .split(';')
+    .map((p) => p.trim())
+    .find((p) => p.startsWith(`${SESSION_COOKIE}=`));
+  if (!part) return null;
+
+  const [id, signature] = decodeURIComponent(part.slice(SESSION_COOKIE.length + 1)).split('.');
+  if (!id || !signature) return null;
+  const expected = Buffer.from(sign(id));
+  const given = Buffer.from(signature);
+  if (expected.length !== given.length || !crypto.timingSafeEqual(expected, given)) return null;
+
+  const applicantId = Number(id);
+  return Number.isInteger(applicantId) ? applicantId : null;
+}
+
+function hasSession(req) {
+  return sessionApplicantId(req) !== null;
+}
+
+// Format: scrypt$<saltHex>$<hashHex>
+function verifyPassword(password, stored) {
+  const [scheme, salt, hash] = String(stored).split('$');
+  if (scheme !== 'scrypt' || !salt || !hash) return false;
+  const given = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(hash, 'hex');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
 function money(value) {
@@ -115,11 +152,14 @@ function parseId(raw) {
 }
 
 // Wraps a handler so anonymous users go to /login and async errors reach the error handler.
+// The handler receives the signed-in applicant as req.applicantId.
 function requireSession(handler) {
   return async (req, res, next) => {
-    if (!hasSession(req)) {
+    const applicantId = sessionApplicantId(req);
+    if (applicantId === null) {
       return res.redirect('/login');
     }
+    req.applicantId = applicantId;
     try {
       await handler(req, res, next);
     } catch (err) {
@@ -130,22 +170,27 @@ function requireSession(handler) {
 
 // ---------- data access ----------
 
+// Takes one parameter: the applicant id ($1).
 const APPLICATIONS_SQL = `
   SELECT la.id, la.amount_requested, la.term_months, la.status, la.created_at, a.full_name
   FROM loan_applications la
   JOIN applicants a ON a.id = la.applicant_id
+  WHERE la.applicant_id = $1
   ORDER BY la.created_at DESC, la.id DESC`;
 
-// Approved loans with what has been paid so far and what is still outstanding (principal only).
-async function getApprovedLoans() {
-  const { rows } = await pool.query(`
+// Approved loans of one applicant, with what has been paid so far and what is still outstanding (principal only).
+async function getApprovedLoans(applicantId) {
+  const { rows } = await pool.query(
+    `
     SELECT la.id, la.amount_requested, la.term_months,
            COALESCE(SUM(p.amount), 0) AS paid
     FROM loan_applications la
     LEFT JOIN payments p ON p.application_id = la.id
-    WHERE la.status = 'APPROVED'
+    WHERE la.status = 'APPROVED' AND la.applicant_id = $1
     GROUP BY la.id
-    ORDER BY la.id`);
+    ORDER BY la.id`,
+    [applicantId]
+  );
   return rows.map((r) => ({
     id: r.id,
     amount: Number(r.amount_requested),
@@ -238,13 +283,21 @@ app.get('/login', (req, res) => {
   res.type('html').send(loginPage());
 });
 
-app.post('/login', (req, res) => {
-  const { email, password } = req.body;
-  if (email === DEMO_EMAIL && password === DEMO_PASSWORD) {
-    res.cookie(SESSION_COOKIE, 'valid', { httpOnly: true, sameSite: 'lax' });
-    return res.redirect('/dashboard');
+app.post('/login', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    const { rows } = await pool.query('SELECT id, password_hash FROM applicants WHERE email = $1', [email]);
+    const account = rows[0];
+
+    if (account && verifyPassword(password, account.password_hash)) {
+      res.cookie(SESSION_COOKIE, createSessionValue(account.id), { httpOnly: true, sameSite: 'lax' });
+      return res.redirect('/dashboard');
+    }
+    res.status(401).type('html').send(loginPage('Invalid email or password'));
+  } catch (err) {
+    next(err);
   }
-  res.status(401).type('html').send(loginPage('Invalid email or password'));
 });
 
 app.get('/logout', (req, res) => {
@@ -257,13 +310,32 @@ app.get('/logout', (req, res) => {
 app.get(
   '/dashboard',
   requireSession(async (req, res) => {
-    const [loans, counts, paid, credit, recent] = await Promise.all([
-      getApprovedLoans(),
-      pool.query('SELECT status, COUNT(*)::int AS n FROM loan_applications GROUP BY status'),
-      pool.query('SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*)::int AS n FROM payments'),
-      pool.query('SELECT score, created_at FROM credit_report_summary ORDER BY created_at DESC LIMIT 1'),
-      pool.query(`${APPLICATIONS_SQL} LIMIT 5`),
+    const applicantId = req.applicantId;
+    const [account, loans, counts, paid, credit, recent] = await Promise.all([
+      pool.query('SELECT full_name FROM applicants WHERE id = $1', [applicantId]),
+      getApprovedLoans(applicantId),
+      pool.query(
+        'SELECT status, COUNT(*)::int AS n FROM loan_applications WHERE applicant_id = $1 GROUP BY status',
+        [applicantId]
+      ),
+      pool.query(
+        `SELECT COALESCE(SUM(p.amount), 0) AS total, COUNT(*)::int AS n
+         FROM payments p
+         JOIN loan_applications la ON la.id = p.application_id
+         WHERE la.applicant_id = $1`,
+        [applicantId]
+      ),
+      pool.query(
+        `SELECT c.score, c.created_at
+         FROM credit_report_summary c
+         JOIN loan_applications la ON la.id = c.application_id
+         WHERE la.applicant_id = $1
+         ORDER BY c.created_at DESC LIMIT 1`,
+        [applicantId]
+      ),
+      pool.query(`${APPLICATIONS_SQL} LIMIT 5`, [applicantId]),
     ]);
+    const firstName = account.rows[0].full_name.split(' ')[0];
 
     const byStatus = Object.fromEntries(counts.rows.map((r) => [r.status, r.n]));
     const inReview = (byStatus.SUBMITTED || 0) + (byStatus.MANUAL_REVIEW || 0);
@@ -287,7 +359,7 @@ app.get(
       active: 'dashboard',
       body: `<main class="container">
   <section class="hero">
-    <h1 data-testid="welcome-heading">Welcome back, Alex</h1>
+    <h1 data-testid="welcome-heading">Welcome back, ${escapeHtml(firstName)}</h1>
     <p>Here is a summary of your loans and applications.</p>
     <a class="btn btn-ghost" href="/apply">Apply for a loan</a>
   </section>
@@ -437,23 +509,21 @@ app.post(
   '/apply',
   requireSession(async (req, res) => {
     const { values, errors } = validateApplication(req.body);
+
+    // The application belongs to the signed-in customer, so the national ID must be theirs.
+    const account = await pool.query('SELECT national_id FROM applicants WHERE id = $1', [req.applicantId]);
+    if (values.national_id !== account.rows[0].national_id) {
+      errors.national_id = 'Use the national ID on your account.';
+    }
     if (Object.keys(errors).length > 0) {
       return res.status(400).type('html').send(applyPage(values, errors));
     }
 
-    // Same national ID = same applicant. Updating the name keeps the demo simple.
-    const applicant = await pool.query(
-      `INSERT INTO applicants (full_name, national_id, date_of_birth)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (national_id) DO UPDATE SET full_name = EXCLUDED.full_name
-       RETURNING id`,
-      [values.full_name, values.national_id, values.date_of_birth]
-    );
     const application = await pool.query(
       `INSERT INTO loan_applications (applicant_id, amount_requested, term_months)
        VALUES ($1, $2, $3)
        RETURNING id`,
-      [applicant.rows[0].id, Number(values.amount), Number(values.term_months)]
+      [req.applicantId, Number(values.amount), Number(values.term_months)]
     );
     res.redirect(`/applications/${application.rows[0].id}?submitted=1`);
   })
@@ -464,7 +534,7 @@ app.post(
 app.get(
   '/applications',
   requireSession(async (req, res) => {
-    const { rows } = await pool.query(APPLICATIONS_SQL);
+    const { rows } = await pool.query(APPLICATIONS_SQL, [req.applicantId]);
     sendPage(res, 200, {
       title: 'Applications',
       signedIn: true,
@@ -493,8 +563,8 @@ app.get(
       `SELECT la.*, a.full_name, a.national_id, a.date_of_birth
        FROM loan_applications la
        JOIN applicants a ON a.id = la.applicant_id
-       WHERE la.id = $1`,
-      [id]
+       WHERE la.id = $1 AND la.applicant_id = $2`,
+      [id, req.applicantId]
     );
     if (found.rows.length === 0) return next();
     const loan = found.rows[0];
@@ -645,19 +715,24 @@ function paymentsPage({ loans, history, values = {}, errors = {}, notice = '' })
   });
 }
 
-async function paymentsHistory() {
-  const { rows } = await pool.query(`
+async function paymentsHistory(applicantId) {
+  const { rows } = await pool.query(
+    `
     SELECT p.application_id, p.amount, p.paid_at
     FROM payments p
+    JOIN loan_applications la ON la.id = p.application_id
+    WHERE la.applicant_id = $1
     ORDER BY p.paid_at DESC, p.id DESC
-    LIMIT 20`);
+    LIMIT 20`,
+    [applicantId]
+  );
   return rows;
 }
 
 app.get(
   '/payments',
   requireSession(async (req, res) => {
-    const [loans, history] = await Promise.all([getApprovedLoans(), paymentsHistory()]);
+    const [loans, history] = await Promise.all([getApprovedLoans(req.applicantId), paymentsHistory(req.applicantId)]);
     const payable = loans.filter((l) => l.outstanding > 0);
     const notice = req.query.paid
       ? '<div class="alert-success" role="status">Payment received. Thank you.</div>'
@@ -671,7 +746,7 @@ app.post(
   requireSession(async (req, res) => {
     const values = { loan_id: String(req.body.loan_id || ''), amount: String(req.body.amount || '').trim() };
     const errors = {};
-    const loans = (await getApprovedLoans()).filter((l) => l.outstanding > 0);
+    const loans = (await getApprovedLoans(req.applicantId)).filter((l) => l.outstanding > 0);
     const loan = loans.find((l) => String(l.id) === values.loan_id);
     const amount = Number(values.amount);
 
@@ -685,7 +760,7 @@ app.post(
     }
 
     if (Object.keys(errors).length > 0) {
-      const history = await paymentsHistory();
+      const history = await paymentsHistory(req.applicantId);
       return res.status(400).type('html').send(paymentsPage({ loans, history, values, errors }));
     }
 
@@ -699,10 +774,15 @@ app.post(
 app.get(
   '/collections',
   requireSession(async (req, res) => {
-    const { rows } = await pool.query(`
+    const { rows } = await pool.query(
+      `
       SELECT ca.id, ca.status, ca.balance, ca.opened_at, ca.application_id
       FROM collection_accounts ca
-      ORDER BY ca.opened_at DESC, ca.id DESC`);
+      JOIN loan_applications la ON la.id = ca.application_id
+      WHERE la.applicant_id = $1
+      ORDER BY ca.opened_at DESC, ca.id DESC`,
+      [req.applicantId]
+    );
 
     const table =
       rows.length === 0
