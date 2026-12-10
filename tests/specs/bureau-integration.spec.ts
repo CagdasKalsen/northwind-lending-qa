@@ -54,7 +54,7 @@ test.afterAll(async () => {
   await closePool();
 });
 
-test("an OFAC hit is never approved, even with a good score", async ({ request }) => {
+test("an OFAC hit is never approved, even with a good score", { tag: "@smoke" }, async ({ request }) => {
   const submitted = await submitForProfile(request, PROFILES.ofacHit);
 
   const decision = await readDecision(submitted.id);
@@ -64,7 +64,7 @@ test("an OFAC hit is never approved, even with a good score", async ({ request }
   expect(decision.status).not.toBe("APPROVED");
 });
 
-test("a high score with a clean file is approved", async ({ request }) => {
+test("a high score with a clean file is approved", { tag: "@smoke" }, async ({ request }) => {
   const submitted = await submitForProfile(request, PROFILES.highScore);
 
   const decision = await readDecision(submitted.id);

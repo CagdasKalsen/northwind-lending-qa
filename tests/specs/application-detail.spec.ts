@@ -4,7 +4,7 @@ import { test, expect } from "../fixtures";
 const usd = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 
-test("submitted application shows its national ID, amount and term", async ({
+test("submitted application shows its national ID, amount and term", { tag: "@smoke" }, async ({
   applicationDetailPage,
   application,
 }) => {

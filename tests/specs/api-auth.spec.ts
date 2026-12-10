@@ -3,7 +3,7 @@ import { DEMO_ACCOUNT } from "../data/accounts";
 import { loginForToken, bearer } from "../api/helpers";
 
 test.describe("POST /api/auth/login", () => {
-  test("valid credentials return a bearer token", async ({ request }) => {
+  test("valid credentials return a bearer token", { tag: "@smoke" }, async ({ request }) => {
     const response = await request.post("/api/auth/login", {
       data: { email: DEMO_ACCOUNT.email, password: DEMO_ACCOUNT.password },
     });

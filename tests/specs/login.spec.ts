@@ -4,7 +4,7 @@ import { DEMO_ACCOUNT } from "../data/accounts";
 // The login test must start signed out, otherwise it would already be on the dashboard.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-test("user can sign in with valid credentials", async ({
+test("user can sign in with valid credentials", { tag: "@smoke" }, async ({
   page,
   loginPage,
   dashboardPage,

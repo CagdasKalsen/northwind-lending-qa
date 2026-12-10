@@ -7,7 +7,7 @@ test.afterAll(async () => {
   await closePool();
 });
 
-test("a submitted application is stored with the values the customer entered", async ({ request }) => {
+test("a submitted application is stored with the values the customer entered", { tag: "@smoke" }, async ({ request }) => {
   // Arrange: fixed values, so the assertions below know what to expect.
   const input = buildApplication({ amount: 5000, termMonths: 24 });
 

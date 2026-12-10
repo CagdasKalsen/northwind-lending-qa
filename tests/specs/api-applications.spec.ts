@@ -63,7 +63,7 @@ test.describe("GET /api/applications/:id", () => {
 });
 
 test.describe("POST /api/applications", () => {
-  test("creates an application and returns 201 with a Location header", async ({ request }) => {
+  test("creates an application and returns 201 with a Location header", { tag: "@smoke" }, async ({ request }) => {
     const token = await loginForToken(request);
 
     const response = await request.post("/api/applications", {
