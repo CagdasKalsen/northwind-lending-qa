@@ -1,0 +1,81 @@
+# Runs the Playwright suite against the Docker Compose system under test.
+#  - Pull requests: smoke tests only (fast feedback).
+#  - Push to main and nightly: the full suite.
+#  - Manual run: from the Actions tab (workflow_dispatch).
+
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * *"   # 02:00 UTC every night
+  workflow_dispatch:
+
+jobs:
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: tests
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the system under test
+        run: docker compose up --build -d
+        working-directory: .
+
+      - name: Wait until the app and database are healthy
+        working-directory: .
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/health/db > /dev/null; then
+              echo "App is up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "App did not become healthy in time"; docker compose logs; exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run smoke tests (pull requests)
+        if: github.event_name == 'pull_request'
+        run: npm run test:smoke
+
+      - name: Run the full suite (push, nightly, manual)
+        if: github.event_name != 'pull_request'
+        run: npm test
+
+      - name: Upload the HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/playwright-report
+          retention-days: 14
+
+      - name: Upload traces and screenshots from failures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: tests/test-results
+          retention-days: 14
+
+      - name: Stop the system under test
+        if: always()
+        working-directory: .
+        run: docker compose down -v
