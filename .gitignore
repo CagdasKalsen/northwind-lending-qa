@@ -28,3 +28,7 @@ docs/
 # Load test output
 jmeter.log
 tests/load/results/
+
+# Local Jenkins: admin password and home directory
+.env.jenkins
+.jenkins-home/

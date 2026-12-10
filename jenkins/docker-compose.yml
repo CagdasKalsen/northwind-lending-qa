@@ -1,0 +1,25 @@
+# Local Jenkins on http://localhost:8081 (8080 is already used by a Homebrew Jenkins on this Mac).
+# Start with ./up.sh, which sets HOST_PROJECT_DIR and reads JENKINS_ADMIN_PASSWORD from ../.env.jenkins.
+
+services:
+  jenkins:
+    build: .
+    ports:
+      - "8081:8080"
+    extra_hosts:
+      # Docker Desktop already provides host.docker.internal. Linux needs this line.
+      - "host.docker.internal:host-gateway"
+    environment:
+      JAVA_OPTS: "-Djenkins.install.runSetupWizard=false"
+      JENKINS_HOME: "${HOST_PROJECT_DIR}/.jenkins-home"
+      CASC_JENKINS_CONFIG: /var/casc/casc.yaml
+      JENKINS_ADMIN_PASSWORD: "${JENKINS_ADMIN_PASSWORD}"
+      # The job checks out this repo from the local disk, so it builds what is committed here.
+      JENKINS_REPO_URL: "file://${HOST_PROJECT_DIR}"
+    volumes:
+      # Same absolute path inside and outside the container. Compose bind mounts made from a
+      # Jenkins workspace are resolved by the Docker daemon on the host, so the paths must match.
+      - "${HOST_PROJECT_DIR}/.jenkins-home:${HOST_PROJECT_DIR}/.jenkins-home"
+      - "./casc.yaml:/var/casc/casc.yaml:ro"
+      - "${HOST_PROJECT_DIR}:${HOST_PROJECT_DIR}:ro"
+      - "/var/run/docker.sock:/var/run/docker.sock"

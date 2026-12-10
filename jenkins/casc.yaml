@@ -1,0 +1,32 @@
+# Jenkins Configuration as Code: the admin user and the pipeline job, created on start-up.
+# Nothing is clicked by hand, so the setup can be recreated with docker compose.
+
+jenkins:
+  systemMessage: "Northwind Lending QA: local Jenkins for the test pipeline (lab)."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+jobs:
+  - script: >
+      pipelineJob('northwind-lending-qa') {
+        description('Runs the Playwright suite against the Docker Compose system under test. Pipeline definition: Jenkinsfile at the root of the checkout.')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url('${JENKINS_REPO_URL}') }
+                branches('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
