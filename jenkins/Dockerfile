@@ -20,7 +20,7 @@ RUN apt-get update \
 # The Jenkins user cannot run apt, so the pipeline does not install browsers itself.
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 RUN npx -y playwright@1.65.2 install --with-deps chromium \
- && chmod -R a+rX /opt/ms-playwright
+ && chmod -R a+rwX /opt/ms-playwright
 
 # Plugins, pinned by the image build.
 RUN jenkins-plugin-cli --plugins configuration-as-code workflow-aggregator git job-dsl
