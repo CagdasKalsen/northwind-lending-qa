@@ -21,3 +21,10 @@ playwright/.cache/
 
 # Personal study notes: never commit
 docs/
+
+# Local Claude Code settings (permissions are personal)
+.claude/settings.local.json
+
+# Load test output
+jmeter.log
+tests/load/results/
