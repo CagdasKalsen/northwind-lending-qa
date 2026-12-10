@@ -24,5 +24,6 @@ test("a submitted application is stored with the values the customer entered", a
   // NUMERIC comes back from pg as a string ("5000.00"), so convert before comparing.
   expect(Number(rows[0].amount_requested)).toBe(input.amount);
   expect(rows[0].term_months).toBe(input.termMonths);
-  expect(rows[0].status).toBe("SUBMITTED");
+  // Alex's national ID has no bureau profile, so the default clean report applies and the rule approves.
+  expect(rows[0].status).toBe("APPROVED");
 });

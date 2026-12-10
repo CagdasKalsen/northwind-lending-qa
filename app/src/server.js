@@ -525,9 +525,68 @@ app.post(
        RETURNING id`,
       [req.applicantId, Number(values.amount), Number(values.term_months)]
     );
-    res.redirect(`/applications/${application.rows[0].id}?submitted=1`);
+    const applicationId = application.rows[0].id;
+
+    // Ask the credit bureau, then record the result and the decision in one transaction.
+    const report = await fetchCreditReport(values.national_id);
+    const status = decideApplication(report);
+    await saveDecision(applicationId, report, status);
+
+    res.redirect(`/applications/${applicationId}?submitted=1`);
   })
 );
+
+// ---------- credit bureau and decision ----------
+
+const BUREAU_URL = process.env.BUREAU_URL || 'http://localhost:3001';
+const BUREAU_TIMEOUT_MS = 3000;
+
+// Returns the bureau report, or null when the bureau is slow, down or returns an error.
+async function fetchCreditReport(nationalId) {
+  try {
+    const response = await fetch(`${BUREAU_URL}/credit-reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nationalId }),
+      signal: AbortSignal.timeout(BUREAU_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+// The business rules. An OFAC hit never auto-approves.
+function decideApplication(report) {
+  if (!report) return 'MANUAL_REVIEW';            // bureau unavailable or timed out
+  if (report.ofacHit) return 'MANUAL_REVIEW';     // sanctions match: a person must look at it
+  if (report.score === null) return 'MANUAL_REVIEW'; // thin file: no score to judge
+  if (report.score >= 650) return 'APPROVED';
+  if (report.score < 600) return 'DECLINED';
+  return 'MANUAL_REVIEW';
+}
+
+async function saveDecision(applicationId, report, status) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (report) {
+      await client.query(
+        `INSERT INTO credit_report_summary (application_id, bureau, score, ofac_hit, exceptions)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [applicationId, report.bureau, report.score, report.ofacHit, report.exceptions]
+      );
+    }
+    await client.query('UPDATE loan_applications SET status = $1 WHERE id = $2', [status, applicationId]);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
 
 // ---------- applications ----------
 
