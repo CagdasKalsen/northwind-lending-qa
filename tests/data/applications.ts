@@ -24,12 +24,15 @@ const APPLICATION_URL = /\/applications\/(\d+)/;
 // Random helpers. Every generated value stays inside the app's rules, so the form accepts it.
 const randomInt = (min: number, max: number) => Math.floor(min + Math.random() * (max - min + 1));
 const pick = <T>(items: T[]) => items[randomInt(0, items.length - 1)];
-const pad = (n: number) => String(n).padStart(2, "0");
 function randomDateOfBirth() {
-  // Born between 1950 and the year the applicant turns 18 at the latest.
-  const latestYear = new Date().getFullYear() - MIN_AGE_YEARS;
-  const year = randomInt(1950, latestYear);
-  return `${year}-${pad(randomInt(1, 12))}-${pad(randomInt(1, 28))}`;
+  // Born between 1950-01-01 and one day before the applicant's 18th birthday today.
+  // Picking a random year is not enough: in the current year, some dates are still under 18.
+  const earliest = Date.UTC(1950, 0, 1);
+  const latest = new Date();
+  latest.setUTCFullYear(latest.getUTCFullYear() - MIN_AGE_YEARS);
+  latest.setUTCDate(latest.getUTCDate() - 1);
+  const stamp = earliest + Math.random() * (latest.getTime() - earliest);
+  return new Date(stamp).toISOString().slice(0, 10);
 }
 
 // Builds valid application data for the signed-in customer. The national ID and name must be
